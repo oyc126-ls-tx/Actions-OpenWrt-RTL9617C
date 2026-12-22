@@ -2,7 +2,7 @@
 # TYFZA1 首次开机默认设置：仅当仍是出厂默认主机名时生效，升级/改过配置不会覆盖。
 host="$(uci -q get system.@system[0].hostname 2>/dev/null)"
 if [ -z "$host" ] || [ "$host" = "ImmortalWrt" ] || [ "$host" = "OpenWrt" ]; then
-	uci -q batch <<-EOF
+	uci -q batch <<-EOT
 		set system.@system[0].hostname='TYFZA1'
 		set system.@system[0].timezone='CST-8'
 		set system.@system[0].zonename='Asia/Shanghai'
@@ -11,7 +11,16 @@ if [ -z "$host" ] || [ "$host" = "ImmortalWrt" ] || [ "$host" = "OpenWrt" ]; the
 		add_list system.ntp.server='ntp.tencent.com'
 		add_list system.ntp.server='cn.ntp.org.cn'
 		commit system
-	EOF
+	EOT
+fi
+# 默认主题：猫点饭（Maofan）主页仪表盘；已手动改成其他主题则不覆盖
+if [ -d /www/luci-static/maofan ]; then
+	cur="$(uci -q get luci.main.mediaurlbase 2>/dev/null)"
+	if [ -z "$cur" ] || [ "$cur" = "/luci-static/argon" ] || [ "$cur" = "/luci-static/bootstrap" ]; then
+		uci -q set luci.themes.Maofan='/luci-static/maofan'
+		uci -q set luci.main.mediaurlbase='/luci-static/maofan'
+		uci -q commit luci
+	fi
 fi
 # wfo-ctl / tyfza1-check 通过网页上传时可能丢失可执行位，这里补上
 [ -f /usr/bin/wfo-ctl ] && chmod +x /usr/bin/wfo-ctl
