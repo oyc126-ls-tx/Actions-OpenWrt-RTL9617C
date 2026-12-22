@@ -1,0 +1,19 @@
+#!/bin/sh
+# TYFZA1 首次开机默认设置：仅当仍是出厂默认主机名时生效，升级/改过配置不会覆盖。
+host="$(uci -q get system.@system[0].hostname 2>/dev/null)"
+if [ -z "$host" ] || [ "$host" = "ImmortalWrt" ] || [ "$host" = "OpenWrt" ]; then
+	uci -q batch <<-EOF
+		set system.@system[0].hostname='TYFZA1'
+		set system.@system[0].timezone='CST-8'
+		set system.@system[0].zonename='Asia/Shanghai'
+		delete system.ntp.server
+		add_list system.ntp.server='ntp.aliyun.com'
+		add_list system.ntp.server='ntp.tencent.com'
+		add_list system.ntp.server='cn.ntp.org.cn'
+		commit system
+	EOF
+fi
+# wfo-ctl / tyfza1-check 通过网页上传时可能丢失可执行位，这里补上
+[ -f /usr/bin/wfo-ctl ] && chmod +x /usr/bin/wfo-ctl
+[ -f /usr/bin/tyfza1-check ] && chmod +x /usr/bin/tyfza1-check
+exit 0
