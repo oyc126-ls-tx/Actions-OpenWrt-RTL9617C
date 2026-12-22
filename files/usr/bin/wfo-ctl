@@ -1,0 +1,44 @@
+#!/bin/sh
+# WFO（RTL9617C Wi-Fi 硬件卸载）开关
+#   off  = 默认：PE 不接管 Wi-Fi 数据面，走 CPU 软件路径（规避 5G AP 模式下行投递失效）
+#   on   = 启用 PE0/PE1 硬件卸载（pe_enable=1），用于 A/B 验证新代码是否已修复
+#   status = 查看当前状态
+# 用法：sh /usr/bin/wfo-ctl on|off|status
+
+CONF=/etc/modules.d/61-rtl9617c-wfo
+KO=/lib/modules/$(uname -r)/rtl9617c-wfo.ko
+
+write_conf() {
+	printf 'rtl9617c-wfo pe_enable=%s\n' "$1" > "$CONF"
+}
+
+case "$1" in
+on)
+	[ -f "$KO" ] || { echo "missing $KO"; exit 1; }
+	write_conf 1
+	rmmod rtl9617c-wfo 2>/dev/null
+	insmod "$KO" pe_enable=1 || { echo "insmod failed"; exit 1; }
+	wifi reload
+	echo "WFO enabled (pe_enable=1)"
+	;;
+off)
+	write_conf 0
+	rmmod rtl9617c-wfo 2>/dev/null
+	wifi reload
+	echo "WFO disabled, Wi-Fi runs on CPU software path (pe_enable=0)"
+	;;
+status)
+	printf 'modules.d: '
+	cat "$CONF" 2>/dev/null || echo '(missing)'
+	if lsmod | grep -q '^rtl9617c_wfo'; then
+		printf 'module: loaded, pe_enable='
+		cat /sys/module/rtl9617c_wfo/parameters/pe_enable 2>/dev/null || echo '?'
+	else
+		echo 'module: not loaded'
+	fi
+	;;
+*)
+	echo "Usage: sh $0 on|off|status"
+	exit 1
+	;;
+esac
