@@ -256,6 +256,7 @@ ADD_PASSWALL2=false     # luci-app-passwall2
 ADD_OPENCLASH=false     # luci-app-openclash ⚠ 依赖 Ruby/Rust，编译极慢
 ADD_MOSDNS=false        # luci-app-mosdns
 ADD_LUCKY=false         # luci-app-lucky（DDNS + socat）
+ADD_MAOFAN=true         # 猫点饭主题 + 家庭网络仪表盘（主页，huladabang/luci-theme-maofan）
 
 USES_IMMORTAL_LUCI=false
 if [ -f feeds.conf.default ] && grep -qi 'immortalwrt/luci' feeds.conf.default; then
@@ -299,6 +300,30 @@ fi
 if [ "$ADD_PASSWALL2" = "true" ]; then
   clone https://github.com/Openwrt-Passwall/openwrt-passwall2 "$PKG_DIR/openwrt-passwall2" main
   clone https://github.com/xiaorouji/openwrt-passwall-packages "$PKG_DIR/openwrt-passwall-packages" main
+fi
+
+# ---------------------------------------------------------
+# MaoFan（猫点饭）主题 + 家庭网络仪表盘
+#   上游：https://github.com/huladabang/luci-theme-maofan（main，Apache-2.0）
+#   四个包：maofan-data / maofan-stun / luci-app-maofan / luci-theme-maofan
+#   需在 config 里同时勾选（见 configs/tianyi_tyfza1_2p5g.config）
+# ---------------------------------------------------------
+if [ "$ADD_MAOFAN" = "true" ]; then
+  MF_TMP="$(mktemp -d)/luci-theme-maofan"
+  if clone https://github.com/huladabang/luci-theme-maofan "$MF_TMP" main \
+     && [ -f "$MF_TMP/packages/luci-app-maofan/Makefile" ] \
+     && [ -f "$MF_TMP/packages/luci-theme-maofan/Makefile" ] \
+     && [ -f "$MF_TMP/packages/maofan-data/Makefile" ] \
+     && [ -f "$MF_TMP/packages/maofan-stun/Makefile" ]; then
+    rm -rf "$PKG_DIR/maofan-data" "$PKG_DIR/maofan-stun" "$PKG_DIR/luci-app-maofan" "$PKG_DIR/luci-theme-maofan"
+    cp -r "$MF_TMP/packages/"* "$PKG_DIR/"
+    echo "✅ 已就绪 maofan 包: $(ls -d "$PKG_DIR"/maofan-data "$PKG_DIR"/maofan-stun "$PKG_DIR"/luci-app-maofan "$PKG_DIR"/luci-theme-maofan 2>/dev/null | xargs -n1 basename | tr '\n' ' ')"
+  else
+    echo "::error::luci-theme-maofan 拉取失败或 packages 结构变化"
+    rm -rf "$(dirname "$MF_TMP")"
+    exit 1
+  fi
+  rm -rf "$(dirname "$MF_TMP")"
 fi
 
 # ---------------------------------------------------------
