@@ -3,7 +3,7 @@
 host="$(uci -q get system.@system[0].hostname 2>/dev/null)"
 if [ -z "$host" ] || [ "$host" = "ImmortalWrt" ] || [ "$host" = "OpenWrt" ]; then
 	uci -q batch <<-EOF
-		set system.@system[0].hostname='TYFZA1'
+		set system.@system[0].hostname='HWRT'
 		set system.@system[0].timezone='CST-8'
 		set system.@system[0].zonename='Asia/Shanghai'
 		delete system.ntp.server
