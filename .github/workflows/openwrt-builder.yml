@@ -764,7 +764,7 @@ jobs:
         PKG_HEAD=$(git -C feeds/packages rev-parse --short=8 HEAD 2>/dev/null || echo none)
         H=$(printf '%s\n' "$SRC_HEAD" "$RTL_HEAD" "$PKG_HEAD" "${{ steps.tc.outputs.fingerprint }}" | md5sum | cut -c1-12)
         echo "hash=$H" >> "$GITHUB_OUTPUT"
-        echo "包构建缓存 key: pkgcache-v1-$H (src=$SRC_HEAD rtl9617c=$RTL_HEAD packages=$PKG_HEAD)"
+        echo "包构建缓存 key: pkgcache-v2-$H (src=$SRC_HEAD rtl9617c=$RTL_HEAD packages=$PKG_HEAD)"
 
     - name: 恢复包构建缓存
       id: pkg_cache
@@ -776,7 +776,7 @@ jobs:
           /workdir/openwrt/build_dir/target-*/rtl9617c-pon-control
           /workdir/openwrt/build_dir/target-*/openwrt-fttr
           /workdir/openwrt/build_dir/target-*/tyfza1-cane-fpga
-        key: pkgcache-v1-${{ steps.pkgkey.outputs.hash }}
+        key: pkgcache-v2-${{ steps.pkgkey.outputs.hash }}
 
     - name: 修正包缓存时间戳
       if: steps.pkg_cache.outputs.cache-matched-key != ''
@@ -784,6 +784,14 @@ jobs:
         # 与工具链缓存同理：本次刚 clone 的源码 mtime=现在，缓存里的戳记是旧的，
         # 不把戳记推到未来，make 会认为「源码比 .built 新」→ 照样重编。
         # 普通文件 → 现在；戳记（.prepared*/.configured*/.built*）→ 未来（now+6h）。
+        #
+        # ★ 修复（run 51233878223 失败）：pkgcache 存的是 hostpkg 整个 build_dir，
+        #   有些目录是「半成品」—— 有 .built/.configured 戳记，但生成物（build.ninja /
+        #   CMakeCache.txt 等，被 .gitignore 忽略）实际不在或残缺。
+        #   缓存恢复后 make 看到 .built 在就跳过 configure，直接 ninja install
+        #   → "ninja: error: loading 'build.ninja': No such file or directory"。
+        #   修法：凡是打了戳记、但明显缺基本生成物的目录，删掉整个目录（连带戳记）
+        #   让 make 重新 configure+build，其余不动。
         NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
         FUT=$(date -u -d '+6 hours' +%Y-%m-%dT%H:%M:%SZ)
         for d in \
@@ -792,6 +800,22 @@ jobs:
           /workdir/openwrt/build_dir/target-*/openwrt-fttr \
           /workdir/openwrt/build_dir/target-*/tyfza1-cane-fpga; do
           [ -d "$d" ] || continue
+          # 半成品检测：有 .built/.configured 但缺生成物 → 整目录删除重来
+          for p in "$d"/*; do
+            [ -d "$p" ] || continue
+            if ls "$p"/.built* >/dev/null 2>&1 || ls "$p"/.configured* >/dev/null 2>&1; then
+              if [ -f "$p/CMakeLists.txt" ] && [ ! -f "$p/build.ninja" ]; then
+                echo "半成品(缺 build.ninja)，重建: $p"
+                rm -rf "$p"
+                continue
+              fi
+              if [ -f "$p/Makefile" ] && [ ! -f "$p/Makefile.in" ] && [ ! -f "$p/configure" ] && [ ! -f "$p/config.status" ] && [ ! -f "$p/lib" ] && [ ! -f "$p/src" ]; then
+                echo "半成品(缺生成物)，重建: $p"
+                rm -rf "$p"
+                continue
+              fi
+            fi
+          done
           find "$d" -type f ! -name '.prepared*' ! -name '.configured*' ! -name '.built*' -exec touch -d "$NOW" {} + 2>/dev/null || true
           find "$d" -type f \( -name '.prepared*' -o -name '.configured*' -o -name '.built*' \) -exec touch -d "$FUT" {} + 2>/dev/null || true
         done
@@ -851,7 +875,7 @@ jobs:
           /workdir/openwrt/build_dir/target-*/rtl9617c-pon-control
           /workdir/openwrt/build_dir/target-*/openwrt-fttr
           /workdir/openwrt/build_dir/target-*/tyfza1-cane-fpga
-        key: pkgcache-v1-${{ steps.pkgkey.outputs.hash }}
+        key: pkgcache-v2-${{ steps.pkgkey.outputs.hash }}
 
     - name: Save toolchain cache
       # 保存条件 = 「key 没有精确存在」（cache-hit != 'true'）。
