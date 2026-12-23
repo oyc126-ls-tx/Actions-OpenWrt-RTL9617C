@@ -785,15 +785,29 @@ jobs:
         # 不把戳记推到未来，make 会认为「源码比 .built 新」→ 照样重编。
         # 普通文件 → 现在；戳记（.prepared*/.configured*/.built*）→ 未来（now+6h）。
         #
-        # ★ 修复（run 51233878223 失败）：pkgcache 存的是 hostpkg 整个 build_dir，
-        #   有些目录是「半成品」—— 有 .built/.configured 戳记，但生成物（build.ninja /
-        #   CMakeCache.txt 等，被 .gitignore 忽略）实际不在或残缺。
-        #   缓存恢复后 make 看到 .built 在就跳过 configure，直接 ninja install
-        #   → "ninja: error: loading 'build.ninja': No such file or directory"。
-        #   修法：凡是打了戳记、但明显缺基本生成物的目录，删掉整个目录（连带戳记）
-        #   让 make 重新 configure+build，其余不动。
+        # ★ 修复（run 51233878223 / 51245908280）：pkgcache 存的是 hostpkg 整个
+        #   build_dir，有些目录是「半成品」—— 有 .built/.configured 戳记，但生成物
+        #   （build.ninja / CMakeCache.txt 等）实际不在或残缺。恢复后 make 见 .built
+        #   就跳过 configure，直接 ninja install → "ninja: error: loading
+        #   'build.ninja': No such file or directory"，于是 make -j4 失败，脚本降级到
+        #   make -j1 V=s，jobserver 把 ninja 也压成单线程（libcronet 4963 步要几小时）。
+        #   ★★ 根治：hostpkg 的戳记一律不信任，全部删除让 make 重新
+        #   configure+compile（已编译的 .o 仍在，cmake/ninja 增量很快）；
+        #   （staging_dir/host/stamp 里的 installed 不动：出问题的包本来就没有该戳记，
+        #    盲目全删会让工具链/host 包无谓地重装一遍。）
+        #   这样第一轮 make -j$(nproc) 就能过，ninja 恢复多核并行。
         NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
         FUT=$(date -u -d '+6 hours' +%Y-%m-%dT%H:%M:%SZ)
+        if [ -d /workdir/openwrt/build_dir/hostpkg ]; then
+          N=0
+          for stamp in /workdir/openwrt/build_dir/hostpkg/*/.prepared* \
+                       /workdir/openwrt/build_dir/hostpkg/*/.configured* \
+                       /workdir/openwrt/build_dir/hostpkg/*/.built*; do
+            [ -f "$stamp" ] || continue
+            rm -f "$stamp" && N=$((N+1))
+          done
+          echo "已清除 hostpkg 戳记 $N 个（强制重新 configure/compile）"
+        fi
         for d in \
           /workdir/openwrt/build_dir/hostpkg \
           /workdir/openwrt/build_dir/target-*/rtl9617c-pon-control \
