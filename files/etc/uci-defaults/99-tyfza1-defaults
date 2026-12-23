@@ -1,7 +1,7 @@
 #!/bin/sh
-# TYFZA1 首次开机默认设置：仅当仍是出厂默认主机名时生效，升级/改过配置不会覆盖。
+# TYFZA1 首次开机默认设置：仅当仍是出厂默认主机名时生效；已改成 TYFZA1 的不再覆盖
 host="$(uci -q get system.@system[0].hostname 2>/dev/null)"
-if [ -z "$host" ] || [ "$host" = "ImmortalWrt" ] || [ "$host" = "OpenWrt" ]; then
+if [ -z "$host" ] || [ "$host" = "ImmortalWrt" ] || [ "$host" = "OpenWrt" ] || [ "$host" = "TYFZA1" ]; then
 	uci -q batch <<-EOT
 		set system.@system[0].hostname='TYFZA1'
 		set system.@system[0].timezone='CST-8'
@@ -20,6 +20,14 @@ if [ -d /www/luci-static/maofan ]; then
 		uci -q set luci.themes.Maofan='/luci-static/maofan'
 		uci -q set luci.main.mediaurlbase='/luci-static/maofan'
 		uci -q commit luci
+	fi
+fi
+# 猫点饭采集间隔默认 30 秒（默认 3 秒会让 4 核路由 CPU 长期 40%+）；已手动调整过则不覆盖
+if [ -f /etc/config/maofan ]; then
+	curi="$(uci -q get maofan.main.interval 2>/dev/null)"
+	if [ -z "$curi" ] || [ "$curi" = "3" ]; then
+		uci -q set maofan.main.interval='30'
+		uci -q commit maofan
 	fi
 fi
 # wfo-ctl / tyfza1-check 通过网页上传时可能丢失可执行位，这里补上
