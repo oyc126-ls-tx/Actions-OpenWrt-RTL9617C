@@ -262,7 +262,15 @@ jobs:
           done < configs/release.config
         fi
 
-        [ -e files ] && mv files openwrt/files
+        # 注意：上游源码自带 openwrt/files/（如 files/www/iptv.m3u8），
+        # 直接 `mv files openwrt/files` 会把本仓库的 files 嵌成 openwrt/files/files/，
+        # 结果定制文件被装到 rootfs 的 /files/... 而不是 /etc、/usr/bin、/www。
+        # 必须按「内容合并」复制到 openwrt/files/ 下。
+        if [ -d files ]; then
+          mkdir -p openwrt/files
+          cp -a files/. openwrt/files/
+          echo "✅ 已合并 files/ -> openwrt/files/: $(cd files && find . -type f | wc -l) 个文件"
+        fi
         chmod +x "$DIY_P2_SH"
         cd openwrt
         "$GITHUB_WORKSPACE/$DIY_P2_SH"
