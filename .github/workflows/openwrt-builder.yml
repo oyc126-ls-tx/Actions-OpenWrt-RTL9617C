@@ -782,8 +782,12 @@ jobs:
       if: steps.pkg_cache.outputs.cache-matched-key != ''
       run: |
         # 与工具链缓存同理：本次刚 clone 的源码 mtime=现在，缓存里的戳记是旧的，
-        # 不把戳记推到未来，make 会认为「源码比 .built 新」→ 照样重编。
-        # 普通文件 → 现在；戳记（.prepared*/.configured*/.built*）→ 未来（now+6h）。
+        # 不把戳记推到「现在」，make 会认为「源码比 .built 新」→ 照样重编。
+        # ★★ 绝不能推到未来（run 51284038170 失败教训）：把 staging_dir/hostpkg
+        #    的普通文件也 touch 到 now+6h 后，meson 编 dbus 时检测到
+        #    "ERROR: Clock skew detected. File .../bin/python3.14 has a time stamp
+        #    11329s in the future" 直接失败。源码 clone 早于本步骤，NOW 已足够新。
+        #    普通文件/戳记一律 → NOW。
         #
         # ★ 修复（run 51233878223 / 51245908280）：pkgcache 存的是 hostpkg 整个
         #   build_dir，有些目录是「半成品」—— 有 .built/.configured 戳记，但生成物
@@ -797,7 +801,7 @@ jobs:
         #    盲目全删会让工具链/host 包无谓地重装一遍。）
         #   这样第一轮 make -j$(nproc) 就能过，ninja 恢复多核并行。
         NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-        FUT=$(date -u -d '+6 hours' +%Y-%m-%dT%H:%M:%SZ)
+        # 不再定义未来时间：任何未来时间戳都会让 meson/cmake 报 Clock skew
         if [ -d /workdir/openwrt/build_dir/hostpkg ]; then
           N=0
           for stamp in /workdir/openwrt/build_dir/hostpkg/*/.prepared* \
@@ -831,12 +835,12 @@ jobs:
             fi
           done
           find "$d" -type f ! -name '.prepared*' ! -name '.configured*' ! -name '.built*' -exec touch -d "$NOW" {} + 2>/dev/null || true
-          find "$d" -type f \( -name '.prepared*' -o -name '.configured*' -o -name '.built*' \) -exec touch -d "$FUT" {} + 2>/dev/null || true
+          find "$d" -type f \( -name '.prepared*' -o -name '.configured*' -o -name '.built*' \) -exec touch -d "$NOW" {} + 2>/dev/null || true
         done
         if [ -d /workdir/openwrt/staging_dir/hostpkg ]; then
-          find /workdir/openwrt/staging_dir/hostpkg -type f -exec touch -d "$FUT" {} + 2>/dev/null || true
+          find /workdir/openwrt/staging_dir/hostpkg -type f -exec touch -d "$NOW" {} + 2>/dev/null || true
         fi
-        echo "包缓存时间戳已修正（戳记 → $FUT）"
+        echo "包缓存时间戳已修正（全部 → $NOW，绝不使用未来时间）"
 
     - name: Download package
       id: package
